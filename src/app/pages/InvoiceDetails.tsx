@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { API_BASE_URL } from "../config/api";
+import { authenticatedFetch } from "../utils/auth";
 import { useParams, Link } from "react-router";
 import {
   ArrowLeft,
   Download,
+  Eye,
   User,
   Calendar,
   Receipt,
   CreditCard,
   Phone,
   Clock,
+  X,
 } from "lucide-react";
 import {
   Card,
@@ -20,22 +25,44 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
+import InvoiceTemplate from "../components/InvoiceTemplate";
 
 export default function InvoiceDetails() {
   const { id } = useParams();
   const [invoice, setInvoice] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const templateRef = useRef<HTMLDivElement>(null);
+
+  const handleDownload = async () => {
+    if (!templateRef.current) return;
+    setDownloading(true);
+    try {
+      const html2canvas = (await import("html2canvas")).default;
+      const jsPDF = (await import("jspdf")).jsPDF;
+      const canvas = await html2canvas(templateRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+      });
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF({ orientation: "portrait", unit: "px", format: "a4" });
+      const pdfW = pdf.internal.pageSize.getWidth();
+      const pdfH = (canvas.height * pdfW) / canvas.width;
+      pdf.addImage(imgData, "PNG", 0, 0, pdfW, pdfH);
+      pdf.save(`Invoice-${String(invoice.id).padStart(4, "0")}.pdf`);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     const fetchData = async () => {
-      const token = localStorage.getItem("authToken");
       try {
-        const res = await fetch(
-          `http://localhost:5000/invoices/invoice/${id}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          },
+        const res = await authenticatedFetch(
+          `${API_BASE_URL}/invoices/invoice/${id}`,
         );
         const data = await res.json();
         setInvoice(data);
@@ -66,34 +93,30 @@ export default function InvoiceDetails() {
   };
 
   const handleAddPayment = async () => {
-    if (!paymentAmount || Number(paymentAmount) <= 0)
-      return alert("Enter valid amount");
-
-    const token = localStorage.getItem("authToken");
+    if (!paymentAmount || Number(paymentAmount) <= 0) {
+      toast.error("Enter a valid amount");
+      return;
+    }
 
     try {
-      const res = await fetch(
-        `http://localhost:5000/invoices/update-payment/${invoice.id}`,
+      const res = await authenticatedFetch(
+        `${API_BASE_URL}/invoices/update-payment/${invoice.id}`,
         {
-          method: "POST", // Or PUT, depending on your route definition
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
+          method: "POST",
           body: JSON.stringify({
             amount: paymentAmount,
-            paymentDate: new Date(), // Current date
+            paymentDate: new Date(),
             notes: "Partial payment from web portal",
           }),
         },
       );
 
       if (res.ok) {
-        alert("Balance updated successfully!");
-        window.location.reload(); // Refresh to show new balance and history
+        toast.success("Balance updated successfully!");
+        window.location.reload();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update payment");
+        toast.error(err.error || "Failed to update payment");
       }
     } catch (err) {
       console.error("Payment error:", err);
@@ -108,7 +131,20 @@ export default function InvoiceDetails() {
     );
   if (!invoice)
     return (
-      <div className="p-10 text-center">Invoice not found.</div>
+      <div className="flex items-center justify-center min-h-[60vh] p-6">
+        <div className="w-full max-w-md text-center space-y-4">
+          <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-8 h-8 text-amber-500" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Invoice not found</h2>
+            <p className="text-sm text-muted-foreground mt-1">This invoice may have been deleted or the link is invalid.</p>
+          </div>
+          <Link to="/invoices">
+            <Button variant="outline">Back to Invoices</Button>
+          </Link>
+        </div>
+      </div>
     );
 
   return (
@@ -148,8 +184,12 @@ export default function InvoiceDetails() {
           >
             {invoice.status.toUpperCase()}
           </Badge>
-          <Button variant="secondary" size="sm">
-            <Download className="w-4 h-4 mr-2" /> Export
+          <Button variant="outline" size="sm" onClick={() => setShowPreview(true)}>
+            <Eye className="w-4 h-4 mr-2" /> View
+          </Button>
+          <Button size="sm" onClick={handleDownload} disabled={downloading}>
+            <Download className="w-4 h-4 mr-2" />
+            {downloading ? "Generating…" : "Download PDF"}
           </Button>
         </div>
       </div>
@@ -360,6 +400,49 @@ export default function InvoiceDetails() {
           </Card>
         </div>
       </div>
+
+      {/* Hidden invoice template used for PDF generation */}
+      <div style={{ position: "absolute", top: "-9999px", left: "-9999px" }}>
+        <InvoiceTemplate ref={templateRef} invoice={invoice} />
+      </div>
+
+      {/* Preview Modal */}
+      {showPreview && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.7)",
+            zIndex: 50,
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            padding: "32px 16px",
+            overflowY: "auto",
+          }}
+          onClick={(e) => e.target === e.currentTarget && setShowPreview(false)}
+        >
+          <div style={{ position: "relative", width: "794px", maxWidth: "100%" }}>
+            <div className="flex justify-between items-center mb-3">
+              <span className="text-white font-semibold text-lg">
+                Invoice #{String(invoice.id).padStart(4, "0")} Preview
+              </span>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={handleDownload} disabled={downloading}>
+                  <Download className="w-4 h-4 mr-2" />
+                  {downloading ? "Generating…" : "Download PDF"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowPreview(false)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+            <div style={{ boxShadow: "0 25px 50px rgba(0,0,0,0.5)", borderRadius: "8px", overflow: "hidden" }}>
+              <InvoiceTemplate invoice={invoice} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

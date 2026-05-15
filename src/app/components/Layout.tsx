@@ -1,4 +1,5 @@
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
+import { logout } from '../utils/auth';
 import {
   LayoutDashboard,
   FileText,
@@ -45,37 +46,24 @@ export function Layout() {
   const [userInitials, setUserInitials] = useState('U');
 
   useEffect(() => {
-    // Get user data from localStorage
-    const storedUserName = localStorage.getItem('userName');
-    const storedUserEmail = localStorage.getItem('userEmail');
-    
-    if (storedUserName) {
-      setUserName(storedUserName);
-      // Generate initials from name
-      const initials = storedUserName
-        .split(' ')
-        .map(word => word.charAt(0))
-        .join('')
-        .toUpperCase()
-        .slice(0, 2);
-      setUserInitials(initials);
-    }
-    
-    if (storedUserEmail) {
-      setUserEmail(storedUserEmail);
+    const raw = localStorage.getItem('userData');
+    if (!raw) return;
+    try {
+      const user = JSON.parse(raw);
+      if (user.name) {
+        setUserName(user.name);
+        setUserInitials(
+          user.name.split(' ').map((w: string) => w[0]).join('').toUpperCase().slice(0, 2)
+        );
+      }
+      if (user.email) setUserEmail(user.email);
+    } catch {
+      // malformed data — leave defaults
     }
   }, []);
 
-  const handleLogout = () => {
-    // Clear authentication data
-    localStorage.removeItem('isAuthenticated');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userName');
-    localStorage.removeItem('userRole');
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('userData');
-    
-    // Navigate to login page
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 

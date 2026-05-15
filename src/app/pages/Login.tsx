@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, Navigate } from 'react-router';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { FileText, Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { API_BASE_URL } from '../config/api';
+import { setAccessToken, setUserData, isAuthenticated } from '../utils/auth';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -14,21 +16,20 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Already logged in — skip the login page
+  if (isAuthenticated()) return <Navigate to="/" replace />;
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
 
     try {
-      const response = await fetch('http://localhost:5000/auth/login', {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email,
-          password,
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', // so browser stores the httpOnly refresh-token cookie
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await response.json();
@@ -37,21 +38,10 @@ export default function Login() {
         throw new Error(data.message || 'Login failed. Please check your credentials.');
       }
 
-      // Store authentication data
-      localStorage.setItem('isAuthenticated', 'true');
-      
-      // Store token for future API calls
-      if (data.token) {
-        localStorage.setItem('authToken', data.token);
-      }
-      
-      // Store user data
-      // if (data.user) {
-      //   localStorage.setItem('userData', JSON.stringify(data.user));
-      //   localStorage.setItem('userEmail', data.user.email);
-      //   localStorage.setItem('userName', data.user.name);
-      //   localStorage.setItem('userRole', data.user.role);
-      // }
+      // Support both new backend (accessToken) and old backend (token)
+      const token = data.accessToken ?? data.token;
+      if (token) setAccessToken(token);
+      if (data.user) setUserData(data.user);
 
       setIsLoading(false);
       navigate('/');
@@ -176,15 +166,6 @@ export default function Login() {
             </form>
           </CardContent>
         </Card>
-
-        {/* Demo Credentials */}
-        <div className="mt-6 text-center">
-          <div className="inline-block bg-white/10 backdrop-blur-sm rounded-lg px-6 py-3 text-white">
-            <p className="text-sm font-medium mb-1">Demo Credentials</p>
-            <p className="text-xs text-white/80">Email: demo@invoicepro.com</p>
-            <p className="text-xs text-white/80">Password: demo123</p>
-          </div>
-        </div>
       </div>
     </div>
   );

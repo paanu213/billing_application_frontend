@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { API_BASE_URL } from "../config/api";
+import { authenticatedFetch } from "../utils/auth";
 import { useNavigate, Link } from "react-router";
 import {
   Plus,
@@ -11,6 +13,7 @@ import {
   MoreVertical,
   Send,
   Copy,
+  CreditCard,
 } from "lucide-react";
 
 // UI Components (Assuming shadcn/ui structure)
@@ -37,17 +40,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import UpdateBalanceModal from "../components/UpdateBalanceModal";
 
 // Define the structure of your Invoice based on your API
 interface Invoice {
   id: string | number;
   invoiceNumber: string;
-  customerName: string; // Matches your JS: invoice.customerName
-  mobileNumber: string;
+  Customer?: { customerName: string; mobileNumber: string };
   eventStartDate: string;
   dueDate: string;
-  finalAmount: number; // Matches your JS: invoice.finalAmount
-  pendingAmount: number; // Matches your JS: invoice.pendingAmount
+  finalAmount: number;
+  pendingAmount: number;
   status: string;
   eventType: string;
 }
@@ -60,29 +63,15 @@ export default function Invoices() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [balanceInvoice, setBalanceInvoice] = useState<Invoice | null>(null);
 
   // --- Fetch Data from Backend ---
   const fetchInvoices = async () => {
-    // Check for 'token' as per your JS code
-    const token = localStorage.getItem("authToken");
-
-    if (!token) {
-      alert("Please login to continue");
-      navigate("/login");
-      return;
-    }
-
     try {
       setLoading(true);
-      const response = await fetch(
-        "http://localhost:5000/invoices/invoice-list",
-        {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        },
+      const response = await authenticatedFetch(
+        `${API_BASE_URL}/invoices/invoice-list`,
+        { method: "GET" },
       );
 
       if (!response.ok) {
@@ -112,7 +101,7 @@ export default function Invoices() {
       invoice.invoiceNumber
         ?.toLowerCase()
         .includes(searchLower) ||
-      invoice.customerName
+      invoice.Customer?.customerName
         ?.toLowerCase()
         .includes(searchLower) ||
       invoice.eventType?.toLowerCase().includes(searchLower);
@@ -308,10 +297,10 @@ export default function Invoices() {
                     <td className="py-4 px-4">
                       <div>
                         <p className="text-sm font-medium">
-                          {invoice.customerName}
+                          {invoice.Customer?.customerName ?? '—'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {invoice.mobileNumber}
+                          {invoice.Customer?.mobileNumber ?? ''}
                         </p>
                       </div>
                     </td>
@@ -321,16 +310,10 @@ export default function Invoices() {
                       ).toLocaleDateString()}
                     </td>
                     <td className="py-4 px-4 text-sm font-medium">
-                      ₹
-                      {Number(
-                        invoice.finalAmount,
-                      ).toLocaleString()}
+                      ₹{Math.round(Number(invoice.finalAmount)).toLocaleString("en-IN")}
                     </td>
                     <td className="py-4 px-4 text-sm font-medium text-orange-600">
-                      ₹
-                      {Number(
-                        invoice.pendingAmount,
-                      ).toLocaleString()}
+                      ₹{Math.round(Number(invoice.pendingAmount)).toLocaleString("en-IN")}
                     </td>
                     <td className="py-4 px-4">
                       {getStatusBadge(invoice.status)}
@@ -354,9 +337,8 @@ export default function Invoices() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem>
-                              <Edit className="w-4 h-4 mr-2" />{" "}
-                              Edit
+                            <DropdownMenuItem onClick={() => setBalanceInvoice(invoice)}>
+                              <CreditCard className="w-4 h-4 mr-2" /> Update Balance
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => window.print()}
@@ -386,6 +368,14 @@ export default function Invoices() {
           )}
         </CardContent>
       </Card>
+
+      {balanceInvoice && (
+        <UpdateBalanceModal
+          invoice={balanceInvoice}
+          onClose={() => setBalanceInvoice(null)}
+          onSuccess={fetchInvoices}
+        />
+      )}
     </div>
   );
 }
